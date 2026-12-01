@@ -265,10 +265,14 @@ This is an optional extra. Nothing changes for users who never use it, and it ad
 
 ### 4.4 Output and files
 
-- **File**: `<title> - <YYYY-MM-DD>.epub` in a folder the user can pick. The default is a `KOFever` folder in KOReader's home folder, so the file browser finds it. [Verify how to read the home folder setting.] Characters unsafe in file names are removed.
-- **Re-generating the same day** replaces that file rather than adding a copy.
-- **Old editions**: an option to keep only the last N newspapers and delete older ones made by KOFever. [Guess at default, for example 7.] Only files KOFever itself wrote are ever deleted, identified by a marker in the file's metadata or by name, never by guessing.
-- **Opening**: after generating, offer **Open now**, which opens the file in KOReader's reader. [Verify: the call used by other plugins, probably `ReaderUI:showReader(path)`.]
+The newspaper is written as an ordinary EPUB in a normal book folder, outside the plugin's own storage, so it can be opened, added to a collection or found in history directly from KOReader's file browser without going through KOFever.
+
+- **Location**: a visible folder the user can pick with KOReader's folder chooser. The default is a `KOFever` (or `Newspapers`) folder inside KOReader's home folder, so the file browser lists it with the user's books. [Verify how to read the home folder setting, and what it is on a Kindle.] It is never written inside the settings directory (where `kofever_cache.lua` and `kofever_articles/` live) or the plugin folder, because those are not browsable and the plugin folder is replaced on update.
+- **Independent of the cache**: once written, the file is a normal book. Clear cache, a server change and a plugin update do not touch it. Deleting newspapers is the user's choice, done in the file browser or by the old-edition setting below.
+- **File**: `<title> - <YYYY-MM-DD>.epub`. Characters unsafe in file names are removed. Re-generating the same day replaces that file rather than adding a copy.
+- **Old editions**: an option to keep only the last N newspapers and delete older ones made by KOFever. [Guess at default, for example 7; off is also reasonable.] Only files KOFever itself wrote are ever deleted, identified by a marker in the file's metadata or by name within its own folder, never by guessing, and never anything outside that folder.
+- **Opening**: after generating, offer **Open now**, which opens the file in KOReader's reader. [Verify: the call used by other plugins, probably `ReaderUI:showReader(path)`.] The user can equally close KOFever and open the file later from the file browser, history or a collection.
+- **Folder problems**: if the folder cannot be created or written to (read-only, full, missing after being deleted), show a short message naming the folder and write nothing. A half-written file is removed.
 
 ### 4.5 Reading state
 
@@ -287,7 +291,7 @@ Keep the boundaries in `AGENTS.md`:
 
 - **`kofever_newspaper.lua`** (new): takes a list of article records (id, title, feed name, category, time, text) and an options table, and returns the EPUB's files as a table of path to content. No UI, no HTTP, no file I/O, and no KOReader requires, so it runs under plain LuaJIT in the tests.
 - **Store**: `kofever_store.lua` owns the file reads. It gains a method that returns the articles in a time window with their text, optionally filtered by category. Other modules do not read `store.items` or the text files directly.
-- **Writing the file**: a small piece in `main.lua` (or a thin helper) feeds the returned table to `Archiver.Writer` and writes the path. This is the only KOReader-dependent part.
+- **Writing the file**: a small piece in `main.lua` (or a thin helper) feeds the returned table to `Archiver.Writer` and writes it to the chosen output folder, not the settings directory. This is the only KOReader-dependent part.
 - **UI** (`main.lua`): a **Newspaper** submenu with **Generate now**, **Title**, **Categories**, **Include previous days**, **Folder** and **Keep last N**, plus the opening and mark-read options above. Strings wrapped in `_()`. Never show a raw Lua error: wrap generation in `pcall`, log the detail, show a short message.
 - **Settings**: a `newspaper` table in `kofever_settings.lua`. Update the data model section of `AGENTS.md` and the README when built.
 - It must not run during or alter sync, and must not touch the cache apart from the optional mark-read.
@@ -312,8 +316,8 @@ Keep the boundaries in `AGENTS.md`:
 
 1. **Generate newspaper** produces an EPUB with the chosen title and the date, opens in KOReader, and has a working table of contents.
 2. It contains only articles from the edition date, plus the previous days the user chose, from the selected categories.
-3. It works fully offline, from the cache alone.
-4. By default it changes nothing in the cache and marks nothing read on the server.
+3. It works fully offline, from the cache alone, and the EPUB opens from KOReader's file browser in its own folder with no need for KOFever.
+4. Clear cache, a server change and a plugin update leave generated newspapers in place. By default generating changes nothing in the cache and marks nothing read on the server.
 5. An empty edition or any failure shows a short message and never a raw Lua error.
 6. Invariants 1 to 6 in `AGENTS.md` still hold and the new code paths have tests.
 7. README documents the feature, its dependence on what is cached, and the date window.
