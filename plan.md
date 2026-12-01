@@ -230,3 +230,94 @@ Keep the boundaries in `AGENTS.md`:
 4. A failed or interrupted image download never fails a sync, loses an article or loses a queued read.
 5. Invariants 1 to 6 in `AGENTS.md` still hold, with images covered by invariant 5, and the new code paths have tests.
 6. README documents the option, what it downloads, and the privacy and storage cost.
+
+---
+
+## 4. Generate newspaper
+
+Status: not started.
+
+### 4.1 Idea
+
+A **Generate newspaper** menu item that turns the cached articles into one EPUB laid out like a daily newspaper, so a day's reading can be done in KOReader's own reader (fonts, page turns, progress, highlights) instead of article by article in the list. It mixes articles from the categories the user picks, carries a title and the date, and only includes articles from that date, with an option to reach back a day or two.
+
+This is an optional extra. Nothing changes for users who never use it, and it adds no downloads: it is built only from articles already in the cache.
+
+### 4.2 The result
+
+- **Masthead**: the newspaper title (default for example "The Daily KOFever", user-editable), a date line such as "Tuesday 1 December 2026", and the number of articles. If the window reaches back more than one day, the date line shows the range.
+- **Front page**: the lead story (opening text of the chosen top article) and a short list of the other headlines by section.
+- **Sections**: one per selected category, in the order the user chose, each with a heading and its articles. An alternative **Mixed** layout interleaves articles across categories by time, with the category shown on each headline. [Decide when prototyping.]
+- **Articles**: headline, a byline line giving the feed name and time, then the text. Long articles can be cut after a set length with a note that the rest is in KOFever. [Optional, off by default.]
+- **Table of contents**: the EPUB navigation lists sections and articles, so KOReader's contents button jumps straight to a story.
+- **Look**: serif body, large headline, thin rules between stories, small-caps section headings. Real multi-column newspaper layout is probably not possible. [Guess: KOReader's rendering engine does not do CSS columns; verify before promising it.] A single column that reads well on a small e-ink screen is the realistic target, and the "newspaper" feel comes from the masthead, sections, rules and typography.
+- **Cover**: an EPUB without a cover image shows a generic icon in the file browser. A simple generated cover (title and date) would help but needs image drawing code. [Guess: possible through KOReader's drawing widgets; verify. Leave out of the first version.]
+
+### 4.3 Which articles go in
+
+- **Date window**: by default only articles published on the edition date, from local midnight to midnight. A setting **Include previous days** takes 0 to 3, so 1 means yesterday and today. The user suggested "a day or two"; the cap is a Guess and can be raised.
+- The date used is the article's published time (`created`, from Fever's `created_on_time` and the Google Reader item time), already stored in the cache index. [Verified: AGENTS.md data model.] This is when the article was published, not when it was synced.
+- **Time zones**: servers give Unix times and the window must use the device's local zone. [Verify that KOReader on Kindle has the right zone set; a wrong zone would shift the day boundary.]
+- **Only cached articles**: the newspaper can only contain what the cache still holds. Read articles are removed at sync unless **Show read articles** is on, and the cache limit can drop older ones. So a newspaper generated after reading the day's articles may be short. Say so in the README, and show the article count before generating.
+- **Categories**: a checklist like the one proposed for downloading, with **Uncategorised**, all ticked by default on first use and remembered. These are for the newspaper only and do not change what is synced.
+- **Limits**: a maximum total and a maximum per section, so a busy feed cannot fill the whole paper. [Guess at defaults, for example 60 and 15.]
+- **Empty edition**: if nothing matches, show a short message and write no file.
+
+### 4.4 Output and files
+
+The newspaper is written as an ordinary EPUB in a normal book folder, outside the plugin's own storage, so it can be opened, added to a collection or found in history directly from KOReader's file browser without going through KOFever.
+
+- **Location**: a visible folder the user can pick with KOReader's folder chooser. The default is a `KOFever` (or `Newspapers`) folder inside KOReader's home folder, so the file browser lists it with the user's books. [Verify how to read the home folder setting, and what it is on a Kindle.] It is never written inside the settings directory (where `kofever_cache.lua` and `kofever_articles/` live) or the plugin folder, because those are not browsable and the plugin folder is replaced on update.
+- **Independent of the cache**: once written, the file is a normal book. Clear cache, a server change and a plugin update do not touch it. Deleting newspapers is the user's choice, done in the file browser or by the old-edition setting below.
+- **File**: `<title> - <YYYY-MM-DD>.epub`. Characters unsafe in file names are removed. Re-generating the same day replaces that file rather than adding a copy.
+- **Old editions**: an option to keep only the last N newspapers and delete older ones made by KOFever. [Guess at default, for example 7; off is also reasonable.] Only files KOFever itself wrote are ever deleted, identified by a marker in the file's metadata or by name within its own folder, never by guessing, and never anything outside that folder.
+- **Opening**: after generating, offer **Open now**, which opens the file in KOReader's reader. [Verify: the call used by other plugins, probably `ReaderUI:showReader(path)`.] The user can equally close KOFever and open the file later from the file browser, history or a collection.
+- **Folder problems**: if the folder cannot be created or written to (read-only, full, missing after being deleted), show a short message naming the folder and write nothing. A half-written file is removed.
+
+### 4.5 Reading state
+
+Reading a generated EPUB gives KOFever no signal that an article was read, so by default **nothing is marked read**, which keeps invariant 3 in `AGENTS.md`. An option **Mark included articles as read** (off by default, with a confirmation naming how many) would set them read through the store, so the reads are queued and pushed at the next sync like any other. [Decide whether it is worth the risk of marking articles the user never reached.]
+
+### 4.6 Building the EPUB
+
+- KOReader already writes EPUBs from plugin code: News Downloader builds one with `ffi/archiver` (`Archiver.Writer`), adding `mimetype` first and uncompressed, then `META-INF/container.xml`, `OEBPS/content.opf` and `toc.ncx`, with a spine and a navigation point per page. [Verified: `plugins/newsdownloader.koplugin/epubdownloadbackend.lua`.] Copy that structure instead of inventing one.
+- **Content**: KOFever stores plain text, so each article becomes paragraphs of escaped text. [Verify that paragraph breaks survive in the cached text.] HTML special characters must be escaped, and the full-width `& < >` substitution FreshRSS uses should be mapped back as `displayTitle` does for titles.
+- **Metadata**: `dc:title` the newspaper title, `dc:date` the edition date, `dc:language`, and a creator of "KOFever". Setting the same series name on every edition would let KOReader group them. [Guess; verify the metadata key it reads.]
+- **Validation**: check the output with an EPUB validator such as epubcheck on a desktop during development. [Verify: not part of CI.]
+
+### 4.7 Design
+
+Keep the boundaries in `AGENTS.md`:
+
+- **`kofever_newspaper.lua`** (new): takes a list of article records (id, title, feed name, category, time, text) and an options table, and returns the EPUB's files as a table of path to content. No UI, no HTTP, no file I/O, and no KOReader requires, so it runs under plain LuaJIT in the tests.
+- **Store**: `kofever_store.lua` owns the file reads. It gains a method that returns the articles in a time window with their text, optionally filtered by category. Other modules do not read `store.items` or the text files directly.
+- **Writing the file**: a small piece in `main.lua` (or a thin helper) feeds the returned table to `Archiver.Writer` and writes it to the chosen output folder, not the settings directory. This is the only KOReader-dependent part.
+- **UI** (`main.lua`): a **Newspaper** submenu with **Generate now**, **Title**, **Categories**, **Include previous days**, **Folder** and **Keep last N**, plus the opening and mark-read options above. Strings wrapped in `_()`. Never show a raw Lua error: wrap generation in `pcall`, log the detail, show a short message.
+- **Settings**: a `newspaper` table in `kofever_settings.lua`. Update the data model section of `AGENTS.md` and the README when built.
+- It must not run during or alter sync, and must not touch the cache apart from the optional mark-read.
+- It works with the cache as it is today and benefits later from the other plans: full articles (entry 1) make better newspapers, stars (entry 2) could be an extra section, and images (entry 3) could be embedded. None is required.
+
+### 4.8 Tests
+
+- Date window: articles just inside and outside midnight, a window of one and two extra days, and a different local time zone.
+- Selection: category filter, order of sections, per-section and total limits, an empty result.
+- Output: the file set (mimetype, container, package, navigation, one page per section), escaping of special characters in titles and text, the full-width character mapping, and file name cleaning.
+- Store: the window query returns text and skips articles whose text file is missing.
+- Mark-read option: only queues reads through the store, and leaves queued reads intact.
+
+### 4.9 Open questions
+
+- Sections or mixed layout as the default? Try both on a device and look.
+- How long should the lead story be, and how is it chosen: newest, longest, or from the first selected category? [Guess: longest recent article.]
+- Should the title and masthead styling be user-editable beyond the title, for example a tagline?
+- Should generation be offered automatically after a sync, for a morning edition? It would be a convenience, but it must stay opt-in. [Judgement]
+
+### 4.10 Acceptance criteria
+
+1. **Generate newspaper** produces an EPUB with the chosen title and the date, opens in KOReader, and has a working table of contents.
+2. It contains only articles from the edition date, plus the previous days the user chose, from the selected categories.
+3. It works fully offline, from the cache alone, and the EPUB opens from KOReader's file browser in its own folder with no need for KOFever.
+4. Clear cache, a server change and a plugin update leave generated newspapers in place. By default generating changes nothing in the cache and marks nothing read on the server.
+5. An empty edition or any failure shows a short message and never a raw Lua error.
+6. Invariants 1 to 6 in `AGENTS.md` still hold and the new code paths have tests.
+7. README documents the feature, its dependence on what is cached, and the date window.
